@@ -1,378 +1,578 @@
-# 48 Codex tips: From zero to hero
+# 48 Codex tips that actually change how you work
 
-These are practical tips for getting very good with Codex CLI, Codex in the IDE/app, and Codex automation. The point is not "ask Codex to code." The valuable parts are the details people usually miss: `AGENTS.md` layering, `config.toml` profiles, sandbox and approval combinations, `codex exec`, JSONL output, skills, hooks, MCP, subagents, worktrees, and the boring verification loops that make agentic coding actually work.
+This is not a course and it is not a feature tour.
 
-I used the official Codex docs, the open source Codex repo, and local CLI behavior while writing this. See `RESEARCH.md` and the references at the end if you want to check the exact docs.
+This README is a field guide for people who already know the basic idea of coding agents and want workflows that create a visible difference in the next hour, not vague advice they nod at and forget.
+
+Every tip is written to clear a stricter bar:
+
+- it names the hidden failure mode
+- it shows a before and after
+- it gives you something concrete to run
+- it explains what difference you should expect to notice
+
+I reviewed the current Codex docs and blog posts, the open source Codex repo, public Codex skills repos, and recent research on agentic software engineering before rewriting this. See [RESEARCH.md](/Users/kwun/pj/codex-tips/RESEARCH.md) for sources and notes.
+
+## How to use this README
+
+Do not read all 48 tips like a novel.
+
+Read the first 10 carefully, apply 2 or 3 in your current repo, and only then come back for the later sections on automation, skills, CI, and subagents. Most people get a bigger jump from fixing their prompt shape, verifier loop, and repo memory than from touching advanced features on day one.
+
+The fastest path is:
+
+1. Steal one prompt pattern.
+2. Add one `AGENTS.md` rule.
+3. Add one verifier command.
+4. Run one `codex exec` task non-interactively.
+5. Keep the artifacts.
+
+Here is the mental model for the whole guide:
+
+```mermaid
+flowchart LR
+  A[Ambiguous task] --> B[Define done when]
+  B --> C[Find smallest verifier]
+  C --> D[Edit with tight scope]
+  D --> E[Run check]
+  E --> F[Review diff and artifacts]
+  F --> G[Promote repeatable workflow into AGENTS, skill, or CI]
+```
 
 <!-- TOC -->
 ## Table of Contents
 
-- [Tip 0: Start from the CLI, even if you like the app or IDE](#tip-0-start-from-the-cli-even-if-you-like-the-app-or-ide)
-- [Tip 1: Keep one alias for interactive Codex and one for automation](#tip-1-keep-one-alias-for-interactive-codex-and-one-for-automation)
-- [Tip 2: Use Git before you trust any agent](#tip-2-use-git-before-you-trust-any-agent)
-- [Tip 3: Learn `/status` before anything goes wrong](#tip-3-learn-status-before-anything-goes-wrong)
-- [Tip 4: Learn the slash commands that change control flow](#tip-4-learn-the-slash-commands-that-change-control-flow)
-- [Tip 5: Use `/diff` instead of asking Codex what it changed](#tip-5-use-diff-instead-of-asking-codex-what-it-changed)
-- [Tip 6: Use `/copy`, files, and stdout intentionally](#tip-6-use-copy-files-and-stdout-intentionally)
-- [Tip 7: Voice input works well because Codex can tolerate messy prompts](#tip-7-voice-input-works-well-because-codex-can-tolerate-messy-prompts)
-- [Tip 8: Treat `AGENTS.md` as durable team memory](#tip-8-treat-agentsmd-as-durable-team-memory)
-- [Tip 9: Understand `AGENTS.md` precedence](#tip-9-understand-agentsmd-precedence)
-- [Tip 10: Use `AGENTS.override.md` for temporary experiments](#tip-10-use-agentsoverridemd-for-temporary-experiments)
-- [Tip 11: Keep instruction files under the token cap](#tip-11-keep-instruction-files-under-the-token-cap)
-- [Tip 12: Use `/init` to scaffold, then cut aggressively](#tip-12-use-init-to-scaffold-then-cut-aggressively)
-- [Tip 13: Mention exact files when the task is narrow](#tip-13-mention-exact-files-when-the-task-is-narrow)
-- [Tip 14: Use `/side` for questions that should not steer the main task](#tip-14-use-side-for-questions-that-should-not-steer-the-main-task)
-- [Tip 15: Use `/fork` when you want to try a different approach](#tip-15-use-fork-when-you-want-to-try-a-different-approach)
-- [Tip 16: Write handoff files before context gets stale](#tip-16-write-handoff-files-before-context-gets-stale)
-- [Tip 17: Separate sandboxing from approvals](#tip-17-separate-sandboxing-from-approvals)
-- [Tip 18: Pick the sandbox for the job](#tip-18-pick-the-sandbox-for-the-job)
-- [Tip 19: Use `--add-dir` instead of launching from your home folder](#tip-19-use---add-dir-instead-of-launching-from-your-home-folder)
-- [Tip 20: Use profiles for modes you repeat](#tip-20-use-profiles-for-modes-you-repeat)
-- [Tip 21: Use `-c` overrides for one-off experiments](#tip-21-use--c-overrides-for-one-off-experiments)
-- [Tip 22: Use `/permissions` mid-session](#tip-22-use-permissions-mid-session)
-- [Tip 23: Keep dangerous autonomy inside a container](#tip-23-keep-dangerous-autonomy-inside-a-container)
-- [Tip 24: Test the sandbox itself](#tip-24-test-the-sandbox-itself)
-- [Tip 25: Ask for the write-test-read loop explicitly](#tip-25-ask-for-the-write-test-read-loop-explicitly)
-- [Tip 26: Build the verifier before the implementation](#tip-26-build-the-verifier-before-the-implementation)
-- [Tip 27: Use manual exponential backoff for CI and long builds](#tip-27-use-manual-exponential-backoff-for-ci-and-long-builds)
-- [Tip 28: Use `codex review` as a second pass](#tip-28-use-codex-review-as-a-second-pass)
-- [Tip 29: Use `codex exec` for repeatable jobs](#tip-29-use-codex-exec-for-repeatable-jobs)
-- [Tip 30: Use stdin as context](#tip-30-use-stdin-as-context)
-- [Tip 31: Use `--json` when another program reads the run](#tip-31-use---json-when-another-program-reads-the-run)
-- [Tip 32: Use `--output-schema` for stable automation](#tip-32-use---output-schema-for-stable-automation)
-- [Tip 33: Use clean automation flags](#tip-33-use-clean-automation-flags)
-- [Tip 34: Use `codex apply` carefully](#tip-34-use-codex-apply-carefully)
-- [Tip 35: Add MCP servers only when they replace real work](#tip-35-add-mcp-servers-only-when-they-replace-real-work)
-- [Tip 36: Prefer small internal CLIs over fragile UI automation](#tip-36-prefer-small-internal-clis-over-fragile-ui-automation)
-- [Tip 37: Use apps/connectors for authenticated systems](#tip-37-use-appsconnectors-for-authenticated-systems)
-- [Tip 38: Make browser and computer use prove what it saw](#tip-38-make-browser-and-computer-use-prove-what-it-saw)
-- [Tip 39: Turn repeated workflows into skills](#tip-39-turn-repeated-workflows-into-skills)
-- [Tip 40: Package reusable skills as plugins](#tip-40-package-reusable-skills-as-plugins)
-- [Tip 41: Use hooks for deterministic guardrails](#tip-41-use-hooks-for-deterministic-guardrails)
-- [Tip 42: Use notifications, title, and statusline for long tasks](#tip-42-use-notifications-title-and-statusline-for-long-tasks)
-- [Tip 43: Use subagents only for independent parallel work](#tip-43-use-subagents-only-for-independent-parallel-work)
-- [Tip 44: Give subagents ownership boundaries](#tip-44-give-subagents-ownership-boundaries)
-- [Tip 45: Create custom agents for real roles](#tip-45-create-custom-agents-for-real-roles)
-- [Tip 46: Use worktrees for parallel branches](#tip-46-use-worktrees-for-parallel-branches)
-- [Tip 47: Use Codex as an MCP server for another agent](#tip-47-use-codex-as-an-mcp-server-for-another-agent)
+- [Tip 0: Put `done when` in the prompt](#tip-0-put-done-when-in-the-prompt)
+- [Tip 1: Make `done when` executable](#tip-1-make-done-when-executable)
+- [Tip 2: Find the smallest failing command before editing](#tip-2-find-the-smallest-failing-command-before-editing)
+- [Tip 3: Ask for the edit-test-repair loop explicitly](#tip-3-ask-for-the-edit-test-repair-loop-explicitly)
+- [Tip 4: Move the winning prompt into `AGENTS.md`](#tip-4-move-the-winning-prompt-into-agentsmd)
+- [Tip 5: Keep `AGENTS.md` short, specific, and layered](#tip-5-keep-agentsmd-short-specific-and-layered)
+- [Tip 6: Update `AGENTS.md` after repeated mistakes](#tip-6-update-agentsmd-after-repeated-mistakes)
+- [Tip 7: Use `AGENTS.override.md` for temporary campaigns](#tip-7-use-agentsoverridemd-for-temporary-campaigns)
+- [Tip 8: Give Codex exact files when the task is narrow](#tip-8-give-codex-exact-files-when-the-task-is-narrow)
+- [Tip 9: Put long-running work on rails with a spec, a plan, and a status log](#tip-9-put-long-running-work-on-rails-with-a-spec-a-plan-and-a-status-log)
+- [Tip 10: Use `/diff` as the truth source](#tip-10-use-diff-as-the-truth-source)
+- [Tip 11: Use `/review` after verification, not before](#tip-11-use-review-after-verification-not-before)
+- [Tip 12: Start risky work in `read-only`, then loosen permissions](#tip-12-start-risky-work-in-read-only-then-loosen-permissions)
+- [Tip 13: Separate sandboxing from approvals in your head](#tip-13-separate-sandboxing-from-approvals-in-your-head)
+- [Tip 14: Put dangerous autonomy inside a disposable environment](#tip-14-put-dangerous-autonomy-inside-a-disposable-environment)
+- [Tip 15: Test the sandbox itself when commands fail weirdly](#tip-15-test-the-sandbox-itself-when-commands-fail-weirdly)
+- [Tip 16: Use profiles for repeatable safety modes](#tip-16-use-profiles-for-repeatable-safety-modes)
+- [Tip 17: Use `-c` overrides for one-off experiments](#tip-17-use--c-overrides-for-one-off-experiments)
+- [Tip 18: Run risky tasks in phases instead of giving full access up front](#tip-18-run-risky-tasks-in-phases-instead-of-giving-full-access-up-front)
+- [Tip 19: Keep explanation work out of implementation threads](#tip-19-keep-explanation-work-out-of-implementation-threads)
+- [Tip 20: Use forks to run design A and design B, then compare diffs](#tip-20-use-forks-to-run-design-a-and-design-b-then-compare-diffs)
+- [Tip 21: Write handoff files before context gets stale](#tip-21-write-handoff-files-before-context-gets-stale)
+- [Tip 22: Turn `codex exec` into a real command in your toolchain](#tip-22-turn-codex-exec-into-a-real-command-in-your-toolchain)
+- [Tip 23: Pipe exact context through stdin instead of asking Codex to guess](#tip-23-pipe-exact-context-through-stdin-instead-of-asking-codex-to-guess)
+- [Tip 24: Use `--json` when another program reads the run](#tip-24-use---json-when-another-program-reads-the-run)
+- [Tip 25: Use `--output-schema` when you need stable structure](#tip-25-use---output-schema-when-you-need-stable-structure)
+- [Tip 26: Keep automation clean with ephemeral runs and config isolation](#tip-26-keep-automation-clean-with-ephemeral-runs-and-config-isolation)
+- [Tip 27: Do not automate a workflow until the manual version is reliable](#tip-27-do-not-automate-a-workflow-until-the-manual-version-is-reliable)
+- [Tip 28: Save rerun artifacts for long or flaky batch workflows](#tip-28-save-rerun-artifacts-for-long-or-flaky-batch-workflows)
+- [Tip 29: Turn repeated workflows into skills](#tip-29-turn-repeated-workflows-into-skills)
+- [Tip 30: Put scripts inside skills, not inside the prompt](#tip-30-put-scripts-inside-skills-not-inside-the-prompt)
+- [Tip 31: Validate behavior against logs, not just exit codes](#tip-31-validate-behavior-against-logs-not-just-exit-codes)
+- [Tip 32: Use GitHub Actions when the same agent workflow should run in CI](#tip-32-use-github-actions-when-the-same-agent-workflow-should-run-in-ci)
+- [Tip 33: Build a small CLI for any internal workflow you repeat](#tip-33-build-a-small-cli-for-any-internal-workflow-you-repeat)
+- [Tip 34: Use MCP only when the context is live, external, or authenticated](#tip-34-use-mcp-only-when-the-context-is-live-external-or-authenticated)
+- [Tip 35: Make browser or computer use produce evidence, not vibes](#tip-35-make-browser-or-computer-use-produce-evidence-not-vibes)
+- [Tip 36: Create a repo-specific verification skill](#tip-36-create-a-repo-specific-verification-skill)
+- [Tip 37: Create a repo-specific docs sync skill](#tip-37-create-a-repo-specific-docs-sync-skill)
+- [Tip 38: Use a review checklist file when your team argues about quality](#tip-38-use-a-review-checklist-file-when-your-team-argues-about-quality)
+- [Tip 39: Keep changes small enough to survive review and CI](#tip-39-keep-changes-small-enough-to-survive-review-and-ci)
+- [Tip 40: Ask Codex to stop after a few repair attempts and explain the blocker](#tip-40-ask-codex-to-stop-after-a-few-repair-attempts-and-explain-the-blocker)
+- [Tip 41: Use subagents for parallel reads, not parallel thrash](#tip-41-use-subagents-for-parallel-reads-not-parallel-thrash)
+- [Tip 42: Give subagents file ownership when they write](#tip-42-give-subagents-file-ownership-when-they-write)
+- [Tip 43: Use worktrees when parallel threads touch real code](#tip-43-use-worktrees-when-parallel-threads-touch-real-code)
+- [Tip 44: Use Codex as a second reviewer on every meaningful diff](#tip-44-use-codex-as-a-second-reviewer-on-every-meaningful-diff)
+- [Tip 45: Use Codex for release diff review, not just code generation](#tip-45-use-codex-for-release-diff-review-not-just-code-generation)
+- [Tip 46: Keep a personal Codex lab with canary tasks and prune it](#tip-46-keep-a-personal-codex-lab-with-canary-tasks-and-prune-it)
+- [Tip 47: Turn hard problems into scored improvement loops](#tip-47-turn-hard-problems-into-scored-improvement-loops)
 
 <!-- /TOC -->
 
-## Tip 0: Start from the CLI, even if you like the app or IDE
+## Tip 0: Put `done when` in the prompt
 
-Codex exists in a few surfaces now: CLI, IDE extension, app, and web/cloud. I would still start with the CLI because it exposes the most obvious mental model: there is a current directory, a Git repo, a sandbox, an approval policy, config files, shell commands, and a transcript.
+The biggest prompt mistake is asking Codex to "help with" something instead of defining what completion looks like.
 
-The CLI also makes it easier to learn the mechanics that apply everywhere else. If you understand `codex --sandbox workspace-write --ask-for-approval on-request`, `~/.codex/config.toml`, `AGENTS.md`, `/status`, `/diff`, and `codex exec`, the IDE and app stop feeling like magic.
+When people say Codex drifted, a lot of the time the real problem is that the task had no finish line. The model had a goal shape, but not a stop condition.
 
-Install with one of these:
+Before:
 
-```bash
-npm i -g @openai/codex
-brew install --cask codex
-```
+> Look at the auth tests and see if you can clean them up.
 
-Then run:
+After:
 
-```bash
-codex
-```
+> Fix the flaky auth test in `packages/api`. Only touch auth-related files. Do not change production behavior. Done when `pnpm test -- auth` passes and you explain the root cause in 3 bullets.
 
-## Tip 1: Keep one alias for interactive Codex and one for automation
-
-I like short aliases because Codex becomes something you open constantly, not a special tool you remember once a week.
-
-```bash
-alias cx='codex'
-alias cxe='codex exec'
-alias cxr='codex resume --last'
-alias cxf='codex fork --last'
-alias cxro='codex --sandbox read-only'
-alias cxw='codex --sandbox workspace-write'
-```
-
-The important thing is not the exact letters. The important thing is that `codex exec` deserves its own shortcut. Interactive Codex and non-interactive Codex are different workflows, and you will use both a lot once you get comfortable.
-
-## Tip 2: Use Git before you trust any agent
-
-Before you let Codex edit, make sure the project is under version control and that you know what is already dirty.
-
-```bash
-git status --short
-```
-
-Codex is much easier to use when you can say things like:
-
-> Only touch files related to the auth middleware. Do not touch the existing uncommitted changes in `docs/`.
-
-For bigger tasks, create a branch first:
-
-```bash
-git switch -c codex-auth-refactor
-```
-
-This is boring advice, but it changes how brave you can be. The difference between "I hope this works" and "I can inspect and revert a patch" is huge.
-
-## Tip 3: Learn `/status` before anything goes wrong
-
-`/status` is the fastest way to answer "what mode am I in?" It shows the active model, permissions, sandbox, writable roots, token usage, and other session details.
-
-Run it at the beginning of a serious session:
+Try it now:
 
 ```text
-/status
+Take your current Codex task and append: "Done when <one command>, <one artifact>, and <one constraint>."
 ```
 
-This is especially helpful when Codex seems too cautious or too powerful. Many weird sessions are not model problems. They are mode problems: wrong sandbox, wrong approval policy, wrong working directory, wrong profile, or stale instructions.
+Difference you should notice:
 
-## Tip 4: Learn the slash commands that change control flow
+- Codex stops widening the task
+- the summary gets sharper
+- it is easier to tell whether the run succeeded or just sounded competent
 
-You do not need every slash command on day one. These are the ones I would learn first:
+Real-looking mini story:
 
-- `/status` - inspect model, permissions, context, and roots
-- `/permissions` - change what Codex can do without asking
-- `/model` - switch model and reasoning effort
-- `/fast` - toggle fast mode for supported models
-- `/plan` - force a planning step before implementation
-- `/diff` - inspect current changes, including untracked files
-- `/compact` - summarize a long conversation
-- `/fork` - branch the current conversation
-- `/side` - ask a side question without polluting the main thread
-- `/review` - ask Codex to review the working tree
+An auth bug thread that kept bouncing between middleware and tests got stable as soon as the operator changed the end condition from "fix the auth issue" to "make `pnpm test auth-session --runInBand` pass without touching JWT signing." The model stopped "cleaning up nearby code" and stayed inside the broken lane.
 
-The subtle one is queued slash commands. If Codex is already running, you can type a slash command and press Tab to queue it for the next turn. That is useful when you realize mid-run that you want `/status`, `/diff`, or `/review` next.
+## Tip 1: Make `done when` executable
 
-## Tip 5: Use `/diff` instead of asking Codex what it changed
+"Done when it looks right" is where agent confidence outruns reality.
 
-Asking "what did you change?" is useful, but `/diff` is better because it shows the actual Git diff, including untracked files.
+If you can turn the finish line into a command, assertion, file diff, or API response, do it. An executable finish line forces the model to cash the check.
+
+Before:
+
+> Update the docs and make sure the endpoint still works.
+
+After:
+
+> Update `docs/api.md`. Done when `curl localhost:3000/v1/billing/health` returns `200`, `pnpm test billing-route` passes, and the docs example matches the actual JSON shape.
+
+Try it now:
+
+- replace one fuzzy success phrase with a command
+- replace one command with a narrower command if it is too slow
+- add one artifact, such as a doc update, test, or changeset
+
+Useful examples:
+
+- `pnpm test -- auth`
+- `go test ./internal/payments/...`
+- `cargo test session_refresh -- --nocapture`
+- `curl -s localhost:3000/health | jq .ok`
+
+Difference you should notice:
+
+Your review conversation shifts from "does this sound done?" to "which acceptance check is still failing?"
+
+## Tip 2: Find the smallest failing command before editing
+
+If Codex starts editing before it can reproduce the problem, you are gambling on its first guess.
+
+This is one of the most practical distinctions between toy usage and serious usage. Serious usage starts with a reproducer or a failing check.
+
+Before:
+
+> There is probably a race around coupon validation. Please inspect checkout and fix it.
+
+After:
+
+> Before editing, find the smallest command that reproduces the coupon bug. If no test exists, add one first and show me the failing output. Only then patch the code.
+
+Try it now:
 
 ```text
-/diff
+Before editing, find the smallest command that reproduces this. If none exists, add a failing test first.
 ```
 
-This is the Codex equivalent of making the agent show its work. I use it before tests, before commits, and especially before letting Codex continue on top of its own changes.
+Difference you should notice:
 
-A good review rhythm is:
+- smaller diffs
+- fewer random "cleanup" edits
+- easier retries because the model has a loop anchored to your bug
 
-1. Let Codex make the narrow change.
-2. Run `/diff`.
-3. Ask questions about suspicious lines.
-4. Only then ask it to run tests or simplify.
+Concrete example:
 
-## Tip 6: Use `/copy`, files, and stdout intentionally
+A checkout bug might have 4 possible verifiers:
 
-Terminal selection is not always a clean way to get Codex output. Use the built-in copy command for the latest finished response:
+- full Playwright checkout suite in 14 minutes
+- package-level integration test in 3 minutes
+- one Jest test in 20 seconds
+- one curl request plus fixture setup in 4 seconds
 
-```text
-/copy
+Codex is dramatically better fuelled by the 4-second version than the 14-minute version.
+
+## Tip 3: Ask for the edit-test-repair loop explicitly
+
+Codex is much better when you specify the loop instead of assuming it.
+
+Some users ask for a fix, get a diff, and then wonder why the run stopped short of verification. The model often did exactly what the prompt asked for.
+
+Use a loop like this:
+
+> Make the minimal change. Run the narrowest relevant check. If it fails, read the failure and iterate up to three times. Stop and explain if the blocker looks unrelated.
+
+Before:
+
+> Fix the bug.
+
+After:
+
+> Fix the bug, run `pnpm test -- retry-queue`, read the failure if it still breaks, and iterate up to three times before asking for help.
+
+Difference you should notice:
+
+- fewer one-shot edits
+- fewer dead-end reruns
+- better summaries because the model has to say what failed on each pass
+
+Small diagram:
+
+```mermaid
+flowchart TD
+  A[Edit] --> B[Run narrow check]
+  B -->|Pass| C[Stop and report]
+  B -->|Fail| D[Read failure]
+  D --> E[Change hypothesis]
+  E --> A
 ```
 
-For longer artifacts, ask Codex to write to a file. For scripts, use `codex exec` and stdout:
+## Tip 4: Move the winning prompt into `AGENTS.md`
 
-```bash
-codex exec "write release notes for the last 10 commits" > release-notes.md
-```
+If you have typed the same instruction twice, it probably should not live in chat anymore.
 
-For automation, prefer `-o`:
+The best `AGENTS.md` lines are not moral advice. They are repo-specific instructions that prevent real mistakes.
 
-```bash
-codex exec -o /tmp/codex-summary.md "summarize the repo risks"
-```
+Before:
 
-This keeps the transcript, the final artifact, and your terminal scrollback from becoming one messy blob.
+> Use `pnpm`, not `npm`. Run `pnpm -F api test` after changing server code. Do not edit generated Prisma files.
 
-## Tip 7: Voice input works well because Codex can tolerate messy prompts
+After:
 
-For large tasks, I find voice input faster than typing. This works especially well with Codex because a good prompt often sounds like explaining a task to a teammate:
+Put those lines in `AGENTS.md`, then stop repeating them.
 
-> Look at the checkout flow. I think the bug is around the coupon validation. First trace the request path, then make a plan, then only change the minimal files. Do not run the full test suite yet. Use the narrow checkout tests if they exist.
-
-You do not need perfect transcription. You need enough intent, constraints, and examples. Codex is usually good at recovering from minor transcription mistakes.
-
-## Tip 8: Treat `AGENTS.md` as durable team memory
-
-`AGENTS.md` is where you put instructions that should be loaded before Codex starts work. It is the Codex version of "here is how this repo works."
-
-Good `AGENTS.md` content:
+Example:
 
 ```markdown
 ## Verification
 
-- Run `pnpm test -- --runInBand` after changing backend TypeScript.
-- Run `pnpm lint` only after formatting has passed.
-- Use `pnpm`, not `npm`, in this repo.
+- Use `pnpm`, not `npm`.
+- After changing backend TypeScript, run `pnpm -F api test`.
+- Do not edit `prisma/generated/*` directly.
 ```
 
-Weak `AGENTS.md` content:
+Difference you should notice:
 
-```markdown
-- Write high-quality code.
-- Be careful.
-- Follow best practices.
-```
+- shorter prompts
+- better first turns
+- less time re-priming the repo every session
 
-If a human would roll their eyes at the instruction, Codex probably does not need it either.
+Narrative:
 
-## Tip 9: Understand `AGENTS.md` precedence
+The point is not convenience. The point is that the first 2 minutes of every session stop being spent restating local law.
 
-Codex builds an instruction chain. At the global level it reads from `~/.codex` by default. At the project level it walks from the project root down to your current working directory. More specific files appear later, so they override earlier guidance.
+## Tip 5: Keep `AGENTS.md` short, specific, and layered
 
-The practical pattern is:
+The docs are clear on the mechanics: Codex loads personal guidance from `~/.codex`, then project guidance from the repo root down to the current directory, and later, closer files win. It also stops once the combined project-doc payload reaches `project_doc_max_bytes`, which defaults to 32 KiB.
 
-- `~/.codex/AGENTS.md` - your personal defaults
-- `<repo>/AGENTS.md` - repository-wide setup and verification
-- `<repo>/services/api/AGENTS.md` - service-specific commands
-- `<repo>/services/api/payments/AGENTS.md` - local exceptions
+That means a giant root file is often the wrong move.
 
-This is very powerful. You can keep the root file short and put the weird instructions exactly where they apply.
+Better pattern:
 
-## Tip 10: Use `AGENTS.override.md` for temporary experiments
+- `~/.codex/AGENTS.md` for your personal defaults
+- `<repo>/AGENTS.md` for repo-wide build and review rules
+- `<repo>/services/api/AGENTS.md` for service-specific commands
+- `<repo>/services/api/payments/AGENTS.md` for local exceptions
 
-`AGENTS.override.md` is useful when you want to test a new instruction without deleting your normal `AGENTS.md`.
+Before:
 
-For example, if you are doing a temporary migration:
+One 500-line root file with rules for six stacks and three teams.
+
+After:
+
+Short root file plus narrow nested files close to the code.
+
+Difference you should notice:
+
+- the instructions stay accurate longer
+- local tasks get more relevant context
+- less chance that generic noise crowds out useful repo memory
+
+## Tip 6: Update `AGENTS.md` after repeated mistakes
+
+Do not write rules because they sound professional. Write them after friction.
+
+When Codex makes the same mistake twice, ask:
+
+> What instruction would have prevented this mistake in future runs?
+
+That question often produces a much better `AGENTS.md` line than a blank-page attempt.
+
+Before:
+
+- "Write high quality code"
+- "Be careful"
+- "Follow best practices"
+
+After:
+
+- "Run `pnpm -F web test filter-panel` before touching the shared table component."
+- "When editing billing flows, update the changeset before claiming the task is done."
+- "Never edit `schema.generated.ts`; change the source OpenAPI file instead."
+
+Difference you should notice:
+
+The file stops sounding like a manifesto and starts sounding like hard-won local memory.
+
+## Tip 7: Use `AGENTS.override.md` for temporary campaigns
+
+For migrations, release prep, or one-off cleanup campaigns, use `AGENTS.override.md` instead of contaminating the permanent repo rules.
+
+Concrete example:
 
 ```markdown
 # AGENTS.override.md
 
-For this migration only:
-
-- Do not introduce new helper libraries.
-- Prefer mechanical edits.
+- For this migration only, prefer mechanical edits over refactors.
 - Stop after each package and show the diff.
+- Do not add new dependencies.
+- If a package fails tests before your change, note it and move on.
 ```
 
-When the experiment is done, delete the override file. This is cleaner than leaving temporary instructions in the permanent project memory and forgetting about them.
+Before:
 
-## Tip 11: Keep instruction files under the token cap
+Temporary campaign rules get pasted into prompts for two weeks, then forgotten.
 
-Codex has a default project-doc size limit. The exact config knob is `project_doc_max_bytes`, and the docs mention 32 KiB as the default.
+After:
 
-That means a giant `AGENTS.md` is not just annoying. It can crowd out useful context, and parts of your guidance may not load if you hit the limit.
+The temporary rules sit in one explicit file, apply consistently, and get deleted when the campaign ends.
 
-I would rather have three short files in nested directories than one enormous root file. The closer the instruction is to the code it affects, the easier it is to keep accurate.
+Difference you should notice:
 
-## Tip 12: Use `/init` to scaffold, then cut aggressively
+- less copy-paste prompting
+- fewer permanent rules created for temporary problems
 
-`/init` can create a starter `AGENTS.md` for the current directory:
+## Tip 8: Give Codex exact files when the task is narrow
 
-```text
-/init
-```
+On small tasks, broad discovery is wasted context and wasted time.
 
-The trick is not to accept the generated file as sacred. Use it as a first pass, then ask Codex to remove generic lines and keep only instructions that will change future behavior.
+If you already know the two files that matter, tell Codex. Do not make it spend tokens rediscovering what you already know.
 
-Good follow-up prompt:
+Before:
 
-> Review this `AGENTS.md`. Delete anything generic, duplicated, or already obvious from package files. Keep only instructions that would prevent a real mistake.
+> There is a bug somewhere in auth. Please find it.
 
-## Tip 13: Mention exact files when the task is narrow
-
-Codex can search, but for narrow tasks you can save context and reduce drift by pointing at the exact files.
-
-In the CLI, use `/mention` or paste absolute paths:
+After:
 
 ```text
 /mention src/auth/session.ts
 /mention test/auth/session.test.ts
 ```
 
-For cross-repo work, use `realpath`:
+Then prompt:
+
+> Compare the session implementation and the test. Explain the mismatch first. Do not edit yet.
+
+Alternative for review jobs:
 
 ```bash
-realpath ../other-repo/docs/api.md
+git diff main...HEAD | codex exec "Review this diff for likely regressions. Return only findings."
 ```
 
-Then tell Codex what relationship matters:
+Difference you should notice:
 
-> Compare this API doc against our implementation. Only report mismatches. Do not edit yet.
+- less wandering
+- faster first useful answer
+- easier code review because the scope is visibly bounded
 
-## Tip 14: Use `/side` for questions that should not steer the main task
+## Tip 9: Put long-running work on rails with a spec, a plan, and a status log
 
-Sometimes you want to ask a question while Codex is in the middle of a serious implementation:
+The official long-horizon Codex writeup is the best public example of this: the run stayed coherent because it had a target spec, checkpointed plans, implementation rules, verification, and a status log.
 
-> What does this Rust lifetime mean?
+If you want Codex to work for hours or across many sessions, externalize state.
 
-That question can pollute the main context if you ask it inline. `/side` starts an ephemeral side conversation so you can ask without pulling the main task off course.
+Minimal file set:
+
+- `spec.md` for the target
+- `plans.md` for milestones and acceptance criteria
+- `implement.md` for operating rules
+- `status.md` for current state, decisions, and next steps
+
+Good pattern:
+
+```mermaid
+flowchart LR
+  A[spec.md] --> B[plans.md]
+  B --> C[implementation run]
+  C --> D[status.md]
+  D --> E[next session resumes cleanly]
+```
+
+Before:
+
+One 3-hour chat thread that dies when context gets compacted.
+
+After:
+
+Multiple smaller sessions that all resume from durable state on disk.
+
+Difference you should notice:
+
+Tasks stop feeling like a conversation marathon and start feeling like managed work.
+
+## Tip 10: Use `/diff` as the truth source
+
+Do not ask "what changed?" when the diff can answer it precisely.
 
 ```text
-/side
+/diff
 ```
 
-Use it for explanations, quick syntax checks, and "am I thinking about this right?" questions.
+The hidden benefit is not just visibility. It is that `/diff` reorients the conversation around observable changes instead of explanations.
 
-## Tip 15: Use `/fork` when you want to try a different approach
+Before:
 
-Forking is better than arguing with one long conversation. If Codex has one approach and you want to test another, fork the conversation.
+> What did you change?
 
-```text
-/fork
-```
+After:
 
-Or from the shell:
+Run `/diff`, inspect the patch, then ask about specific suspicious lines.
+
+Good review rhythm:
+
+1. let Codex make the narrow change
+2. run `/diff`
+3. question the odd lines
+4. only then ask it to verify or simplify
+
+Difference you should notice:
+
+Fewer surprises like extra files, unasked-for refactors, or opportunistic naming churn.
+
+## Tip 11: Use `/review` after verification, not before
+
+`/review` is a second pass, not a substitute for a verifier.
+
+Right order:
+
+1. reproduce or define the target
+2. make the change
+3. run the narrow check
+4. inspect the diff
+5. run review
+
+Before:
+
+Run review on an unverified patch and get a plausible critique of code that may not even work.
+
+After:
+
+Run review on code that already passed the intended narrow check.
+
+Good command:
 
 ```bash
-codex fork --last
+codex review --uncommitted "Focus on regressions, missing tests, and security assumptions. Ignore style unless it changes behavior."
 ```
 
-I use this when I have two plausible designs. Let one thread continue with design A, fork, then ask the second thread to attempt design B. Git decides the winner.
+Difference you should notice:
 
-## Tip 16: Write handoff files before context gets stale
+Review findings get more concrete because they are grounded in a patch that already survived first contact.
 
-For long tasks, ask Codex to write a `HANDOFF.md` before you start fresh:
+## Tip 12: Start risky work in `read-only`, then loosen permissions
 
-> Create `HANDOFF.md` with the goal, current state, files changed, commands run, failed attempts, and exact next steps. Assume the next Codex session has no transcript.
-
-Then start a new session and give it the file:
-
-```bash
-codex "Read HANDOFF.md and continue from there."
-```
-
-There is a small sample skill in `skills/handoff/SKILL.md` in this repo. The point is to move from fuzzy conversation memory to an explicit artifact.
-
-## Tip 17: Separate sandboxing from approvals
-
-This is one of the most important Codex concepts.
-
-The sandbox is the technical boundary: what files and network resources commands can access.
-
-The approval policy is the interaction boundary: when Codex must stop and ask you.
-
-You can have a strict sandbox with low approval friction, or a loose sandbox with more approvals. Do not mix these up. If Codex is blocked, ask whether the problem is "the command cannot technically access this" or "Codex is waiting for permission."
-
-## Tip 18: Pick the sandbox for the job
-
-The common CLI sandbox modes are:
+For unfamiliar repos or ambiguous bugs, start with a read-only pass:
 
 ```bash
 codex --sandbox read-only
-codex --sandbox workspace-write
-codex --sandbox danger-full-access
 ```
 
-My default recommendation:
+Then ask Codex to:
 
-- Use `read-only` for exploration, code review, and debugging plans.
-- Use `workspace-write` for normal implementation.
-- Use `danger-full-access` only in a container, VM, throwaway worktree, or CI runner you are comfortable losing.
+- inspect the relevant code
+- explain the likely root cause
+- identify the narrow verifier
+- propose the smallest edit area
 
-`workspace-write` is usually the sweet spot. It gives Codex enough room to edit and test inside the project without turning your whole machine into the workspace.
+Only after that do you switch to `workspace-write`.
 
-## Tip 19: Use `--add-dir` instead of launching from your home folder
+Before:
 
-If Codex needs one extra directory, do not start it from `~` just to make everything visible.
+You open in write mode and the first hypothesis lands as a real diff.
 
-Use:
+After:
+
+You use the first pass to sharpen scope before any file changes happen.
+
+Difference you should notice:
+
+Far fewer bad first edits on unfamiliar codebases.
+
+## Tip 13: Separate sandboxing from approvals in your head
+
+These are different knobs and confusing them wastes a lot of time.
+
+- sandboxing controls what commands can technically access
+- approvals control when Codex must stop and ask you
+
+Before:
+
+You think "Codex is acting weird" when the real problem is that a command cannot access a path or network resource.
+
+After:
+
+You debug the situation with the right question:
+
+- is the tool blocked technically?
+- or is the agent waiting interactively?
+
+Difference you should notice:
+
+Faster diagnosis, less superstition.
+
+This is one of those boring ideas that immediately saves time once it clicks.
+
+## Tip 14: Put dangerous autonomy inside a disposable environment
+
+If you want broad autonomy, first shrink the blast radius.
+
+Good pattern:
+
+1. create a container, VM, Codespace, or throwaway worktree
+2. mount only the repo you want touched
+3. let Codex move more freely there
+4. review the resulting diff outside the environment
+
+Before:
+
+Full host trust because "I just want to move fast."
+
+After:
+
+Broad autonomy, but inside an environment you are comfortable discarding.
+
+Difference you should notice:
+
+You get the speed of autonomy without making your main machine part of the experiment.
+
+## Tip 15: Test the sandbox itself when commands fail weirdly
+
+When a command behaves strangely, the dependency might not be broken. The sandbox might be.
+
+That is why the sandbox subcommands matter:
 
 ```bash
-codex --cd /path/to/app --add-dir /path/to/shared-lib
+codex sandbox macos --log-denials ls
+codex sandbox linux ls
+codex sandbox windows powershell -NoProfile -Command Get-Location
 ```
 
-This keeps the working root clear while allowing the one extra directory the task needs. It also makes `/status` more meaningful because writable/readable roots describe the actual job.
+Before:
 
-## Tip 20: Use profiles for modes you repeat
+Half an hour guessing why a package manager or test runner is acting cursed.
 
-Put repeatable modes in `~/.codex/config.toml`:
+After:
+
+Directly inspect whether the sandbox is denying the path, binary, or network behavior you need.
+
+Difference you should notice:
+
+You stop debugging imagined build failures and start debugging the actual boundary.
+
+## Tip 16: Use profiles for repeatable safety modes
+
+Put your repeatable modes in `~/.codex/config.toml` so launching Codex is not a memory game.
+
+Example:
 
 ```toml
 [profiles.readonly]
@@ -382,418 +582,857 @@ approval_policy = "on-request"
 [profiles.agent]
 sandbox_mode = "workspace-write"
 approval_policy = "never"
+
+[profiles.review]
+sandbox_mode = "read-only"
+approval_policy = "never"
+model_reasoning_effort = "high"
 ```
 
-Then launch with:
+Then use:
 
 ```bash
 codex --profile readonly
 codex --profile agent
+codex --profile review
 ```
 
-Profiles are useful because they make your intent explicit. "I am doing read-only exploration" and "I am letting an agent work inside the repo" should not feel like the same launch command.
+Before:
 
-## Tip 21: Use `-c` overrides for one-off experiments
+You keep manually reconstructing launch settings and occasionally start in the wrong mode.
 
-You do not need to edit `config.toml` for every experiment. Use `-c key=value`:
+After:
+
+Your most common operating shapes have names.
+
+Difference you should notice:
+
+Less launch drift, fewer accidental over-permissioned sessions.
+
+## Tip 17: Use `-c` overrides for one-off experiments
+
+Do not edit config files every time you want to try one setting.
+
+Examples:
 
 ```bash
-codex -c model_reasoning_effort='"high"'
 codex -c sandbox_mode='"read-only"'
+codex -c model_reasoning_effort='"high"'
 codex -c 'features.multi_agent=true'
 ```
 
-The value is parsed as TOML, which is why strings need quotes inside the shell argument. This is slightly annoying, but it is worth learning because it lets you test config changes without making them permanent.
+This is perfect for controlled experiments:
 
-## Tip 22: Use `/permissions` mid-session
+- "Does high reasoning help on this repo review?"
+- "Does read-only improve planning quality here?"
+- "Does the multi-agent feature pay off on this triage task?"
 
-If a session starts too restricted or too loose, use:
+Before:
+
+Config churn or forgotten local tweaks.
+
+After:
+
+Cheap, explicit experiments that disappear when the command ends.
+
+Difference you should notice:
+
+More learning, less config debt.
+
+## Tip 18: Run risky tasks in phases instead of giving full access up front
+
+One of the best permission patterns is staged execution:
+
+1. `read-only` to inspect and plan
+2. `workspace-write` to edit and run narrow checks
+3. temporary elevation only if the task actually needs it
+
+That is where `/permissions` earns its keep:
 
 ```text
 /permissions
 ```
 
-This is faster than quitting and relaunching. It is also a good habit because permission changes become an explicit part of the transcript.
+Before:
 
-For example, you can start read-only, let Codex inspect the bug, ask for a plan, then switch to workspace-write when you are ready for edits.
+You choose one permission shape for the whole task and hope it was the right call.
 
-## Tip 23: Keep dangerous autonomy inside a container
+After:
 
-Codex has an escape hatch:
+You treat permissions like a phased deployment.
 
-```bash
-codex --dangerously-bypass-approvals-and-sandbox
+Concrete story:
+
+A migration run may spend 30 minutes in read-only discovery, 20 minutes doing local package edits, and only 2 minutes with elevated permissions to run a repo-wide generation step. The right question is not "what should I start with?" It is "what is the minimum permission for this phase?"
+
+Difference you should notice:
+
+More control without giving up momentum.
+
+## Tip 19: Keep explanation work out of implementation threads
+
+Mixed-mode threads are a hidden tax.
+
+If the thread is doing production work, do not stop in the middle to ask for a tutorial, language explanation, or architecture debate. Put that in `/side`, a new thread, or another session.
+
+Implementation threads should keep one job:
+
+- inspect
+- edit
+- verify
+- report
+
+Before:
+
+One thread that jumps between fixing a retry bug and explaining Rust lifetimes.
+
+After:
+
+One thread for the bug, one side thread for the explanation.
+
+Difference you should notice:
+
+The implementation thread keeps its execution memory instead of filling with unrelated teaching turns.
+
+## Tip 20: Use forks to run design A and design B, then compare diffs
+
+`/fork` gets much more useful when you treat it as an experiment harness instead of a convenience feature.
+
+Use it when you have two credible approaches:
+
+```text
+/fork
 ```
 
-I would not use that on the host machine. Use it inside Docker, a VM, a disposable Codespace, or a temporary worktree where the blast radius is clear.
+Then make each thread produce:
 
-The useful pattern is:
+- a narrow implementation
+- the verifier result
+- the diff
+- the tradeoff summary
 
-1. Create an isolated environment.
-2. Mount or copy only the repo you want changed.
-3. Run Codex with broad autonomy inside that environment.
-4. Review the resulting diff outside the environment.
+Before:
 
-The power is real, but so is the risk.
+You argue with one long thread about abstract design tradeoffs.
 
-## Tip 24: Test the sandbox itself
+After:
 
-Codex includes sandbox subcommands so you can test what a command can do under the sandbox.
+You ask each branch to survive contact with the repo and then compare.
 
-Examples from local CLI help and docs:
+Prompt pattern:
 
-```bash
-codex sandbox macos --log-denials ls
-codex sandbox linux ls
-codex sandbox windows powershell -NoProfile -Command Get-Location
-```
+> Branch A should use a local helper. Branch B should inline the logic. Both must keep behavior identical and run `pnpm test coupons`.
 
-This is useful when a test or package manager fails in a confusing way. Sometimes the dependency is broken. Sometimes the sandbox is blocking a path or network call.
+Difference you should notice:
 
-## Tip 25: Ask for the write-test-read loop explicitly
+Decisions get made on diffs and verifier results instead of vibes.
 
-Do not ask Codex to "fix it" and then wait. Ask it to close the loop:
+## Tip 21: Write handoff files before context gets stale
 
-> Make the minimal fix. Run the narrowest relevant test. If it fails, read the failure and iterate up to three times. Stop and explain if the failure looks unrelated.
+Long tasks fail when state lives only in chat.
 
-This works because Codex is good at tool loops when the loop is explicit. The important part is "read the failure." Otherwise agents sometimes rerun commands without changing the hypothesis.
+Ask Codex to write a file like `HANDOFF.md` or `STATUS.md` with:
 
-## Tip 26: Build the verifier before the implementation
-
-For tricky bugs, ask Codex to find or create the command that proves the bug before editing.
+- goal
+- current state
+- files changed
+- commands run
+- failures encountered
+- exact next steps
 
 Good prompt:
 
-> Before changing code, find the smallest command that reproduces this bug. If no test exists, add a failing test first and show me the failure.
+> Create `STATUS.md` for the next session. Assume the next Codex thread has no transcript. Include the current blocker, commands already run, and the next three likely moves.
 
-This is just TDD, but Codex makes it easier because it can do the tedious search for the right test harness.
+Before:
 
-If the verifier is too slow, ask for a narrower one. A 15-second test is much better agent fuel than a 15-minute test suite.
+You reopen the repo tomorrow and spend 20 minutes reloading context.
 
-## Tip 27: Use manual exponential backoff for CI and long builds
+After:
 
-For long jobs, ask Codex to check status with increasing waits:
+The session restarts from a durable artifact.
 
-> Check the CI run. If it is still running, wait 60 seconds, then 120, then 240, and keep the output short.
+Difference you should notice:
 
-This is often better than a live watch command that floods the transcript. For GitHub Actions:
+Much less re-exploration and fewer duplicated dead ends.
 
-```bash
-gh run view <run-id> --json status,conclusion,jobs
-```
+## Tip 22: Turn `codex exec` into a real command in your toolchain
 
-The goal is to keep Codex informed without spending half the context window on progress logs.
+Once you start using `codex exec`, Codex stops being "the chat thing" and becomes a programmable interface.
 
-## Tip 28: Use `codex review` as a second pass
-
-Codex has a dedicated review command:
+Examples:
 
 ```bash
-codex review --uncommitted
-codex review --base main
-codex review --commit <sha>
+codex exec "summarize the top 5 risky areas in this repo"
+codex exec "draft release notes for the last 10 commits" > release-notes.md
+codex exec -o /tmp/review.md "review the current migration plan"
 ```
 
-I would not use this as a replacement for understanding the diff. Use it as an extra reviewer after you have tests and a human-readable diff.
+Before:
 
-Good custom instruction:
+You only think of Codex as an interactive terminal session.
+
+After:
+
+You start reaching for it the way you reach for `jq`, `gh`, or a local script.
+
+Difference you should notice:
+
+The tool becomes composable and repeatable, not just conversational.
+
+## Tip 23: Pipe exact context through stdin instead of asking Codex to guess
+
+If you already have the exact input, give it directly.
+
+Examples:
 
 ```bash
-codex review --uncommitted "Focus on behavioral regressions, missing tests, and security issues. Ignore style unless it changes behavior."
+git diff main...HEAD | codex exec "Review this diff for regressions."
+jq '.jobs[] | select(.status=="failed")' ci.json | codex exec "Summarize the failure pattern."
+cat migration-errors.txt | codex exec "Cluster these failures by root cause."
 ```
 
-## Tip 29: Use `codex exec` for repeatable jobs
+Before:
 
-`codex exec` runs Codex non-interactively. This is great for scripts, CI, and repeated local jobs.
+You ask Codex to "look at my recent changes" in a messy working tree.
 
-```bash
-codex exec "summarize this repository and list the top 5 risky areas"
-```
+After:
 
-It prints progress separately and sends the final answer to stdout, which means you can pipe or redirect it:
+You pipe the exact object it should reason about.
 
-```bash
-codex exec "generate release notes for the last 10 commits" > release-notes.md
-```
+Difference you should notice:
 
-Once you start using `codex exec`, Codex becomes a programmable command, not just a chat UI.
+The answer gets narrower and your automations get safer.
 
-## Tip 30: Use stdin as context
+## Tip 24: Use `--json` when another program reads the run
 
-If stdin is piped and you also provide a prompt, Codex treats the prompt as the instruction and the piped content as context.
-
-```bash
-git diff main...HEAD | codex exec "Review this diff for likely bugs. Return only findings."
-```
-
-This is one of the cleanest ways to make Codex operate on exact data. It is also less ambiguous than saying "look at my recent changes" when the working tree has unrelated files.
-
-## Tip 31: Use `--json` when another program reads the run
-
-For automation, use JSONL:
+If a script will consume the result, use structured events instead of scraping prose.
 
 ```bash
 codex exec --json "summarize the repo structure" | jq
 ```
 
-Codex emits events such as thread start, turn start, command execution, file changes, final messages, and usage. That means your script can distinguish "the agent said this" from "the agent ran this command."
+That gives you machine-readable output for things like:
 
-There is a tiny starter jq filter in `templates/extract-jsonl.jq`.
+- command runs
+- file changes
+- final messages
+- usage events
 
-## Tip 32: Use `--output-schema` for stable automation
+Before:
 
-If you need a structured result, use a JSON Schema:
+You parse human text and pray the wording does not drift.
+
+After:
+
+You consume events meant for programs.
+
+Difference you should notice:
+
+Much less brittle automation.
+
+## Tip 25: Use `--output-schema` when you need stable structure
+
+If the downstream consumer is code, do not ask for a paragraph and parse it later.
+
+Use a schema:
 
 ```bash
-codex exec --output-schema risk-report.schema.json "Analyze this repo for migration risk."
+codex exec --output-schema risk-report.schema.json "Analyze migration risk."
 ```
 
-This is much better than parsing prose. For example, you can require:
+Example schema fields:
 
 - `summary`
 - `risk_level`
 - `findings[]`
 - `recommended_next_commands[]`
 
-When the downstream consumer is a script, make Codex produce data, not a mini blog post.
+Before:
 
-## Tip 33: Use clean automation flags
+Free-form prose that looks clear until you try to consume it in CI or another script.
 
-For automation, three flags are easy to miss:
+After:
+
+Guaranteed structure with types you can trust.
+
+Difference you should notice:
+
+You stop building regexes around model prose.
+
+## Tip 26: Keep automation clean with ephemeral runs and config isolation
+
+Automation should not inherit your weird personal setup by accident.
+
+Useful flags:
 
 ```bash
-codex exec --ephemeral "triage this repository"
+codex exec --ephemeral "triage this repo"
 codex exec --ignore-user-config "run with clean defaults"
-codex exec --ignore-rules "skip execpolicy rules for this controlled run"
+codex exec --ignore-rules "skip local execpolicy rules in this controlled CI job"
 ```
 
-`--ephemeral` avoids persisting session rollout files. `--ignore-user-config` is useful when your personal config would make CI non-reproducible. `--ignore-rules` is useful only when the automation environment already has its own controls.
+Concrete situation:
 
-## Tip 34: Use `codex apply` carefully
+A CI workflow should not fail because your laptop has a clever personal profile or a local rule file that never existed in CI.
 
-`codex apply` applies the latest diff produced by a Codex agent as a `git apply` to your local working tree.
+Before:
 
-That can be useful when you have Codex generate a patch in one place and apply it in another. But treat it like applying any patch from an agent:
+Automation quietly depends on local setup.
 
-```bash
-codex apply
-git diff
-```
+After:
 
-Review after applying. Do not turn patch application into blind trust.
+The run is explicit about what it does and does not inherit.
 
-## Tip 35: Add MCP servers only when they replace real work
+Difference you should notice:
 
-MCP is powerful, but every tool adds surface area. Add servers when they save real work:
+Fewer "works on my machine" agent workflows.
 
-```bash
-codex mcp add context7 -- npx -y @upstash/context7-mcp
-codex mcp list
-```
+## Tip 27: Do not automate a workflow until the manual version is reliable
 
-Good MCP uses:
+The best practices doc says this directly in spirit, and the OSS maintenance writeup demonstrates it in practice. First get the workflow reliable manually. Then wrap it.
 
-- Fetching current framework docs.
-- Querying internal systems.
-- Driving a browser or design tool.
-- Reading an API that would otherwise require lots of manual copying.
+Before:
 
-Bad MCP uses:
+You automate a half-understood release check and now the failure is farther away from the human insight that could have fixed it.
 
-- Adding a server because it sounds cool.
-- Duplicating a CLI Codex can already run.
-- Loading huge tool lists for one rare task.
+After:
 
-## Tip 36: Prefer small internal CLIs over fragile UI automation
+You can run the manual version cleanly, explain the steps, and then encode them.
 
-If Codex needs to interact with your product admin API every day, do not make it click the web UI forever. Ask it to create a small CLI.
+Test for readiness:
 
-Example:
+- can a human run it twice?
+- do the inputs and outputs stay stable?
+- do you know what a failure means?
 
-```bash
-internal-admin user lookup --email someone@example.com
-internal-admin invoice refund --id inv_123 --dry-run
-```
+Difference you should notice:
 
-Codex is very good at composing CLIs. A stable CLI gives it structured output, safer dry-run modes, and fewer browser failures.
+Automation becomes a force multiplier, not a force multiplier for confusion.
 
-This is one of the highest-leverage things you can build for agentic coding inside a company.
+## Tip 28: Save rerun artifacts for long or flaky batch workflows
 
-## Tip 37: Use apps/connectors for authenticated systems
+One of the strongest ideas in the OSS maintenance writeup is not just "run lots of examples." It is "write rerun files so failures can be retried without rerunning everything."
 
-Codex can use apps/connectors when available. In the CLI, `/apps` lets you browse and insert apps into the prompt.
+That pattern is bigger than examples. Use it anywhere the workflow is long, flaky, or expensive:
+
+- example suites
+- integration tests
+- migration batches
+- docs audits
+- release checks
+
+Before:
+
+The agent spends 40 minutes finding two failing cases and the next run starts from zero.
+
+After:
+
+It writes a rerun file with only the failing units.
+
+Pseudo-shape:
 
 ```text
-/apps
+failed_examples.txt
+failed_migrations.txt
+failed_docs_checks.txt
 ```
 
-Use connectors when the task needs authenticated context from GitHub, Slack, Linear, or similar systems. This is often better than pasting screenshots or copying fragments because the connector can preserve structure.
+Difference you should notice:
 
-The safety rule is simple: understand whether a tool is read-only or destructive before you let Codex use it.
+Retries become cheap and focused.
 
-## Tip 38: Make browser and computer use prove what it saw
+## Tip 29: Turn repeated workflows into skills
 
-For browser or computer-use tasks, ask Codex to capture evidence:
+Skills are where real leverage starts to compound.
 
-> Use the browser to reproduce the bug. Record the exact route, controls clicked, visible error text, console errors, and screenshot path if you take one. Do not edit code until reproduction is clear.
+The strongest public examples are in the OpenAI Agents SDK repos, where recurring jobs like verification, docs sync, release review, example execution, and changeset validation are encoded as reusable workflows instead of long prompts.
 
-The important part is not "use a browser." The important part is making the browser session produce a small test report. Without that, UI automation can become vibes with a cursor.
+Before:
 
-## Tip 39: Turn repeated workflows into skills
+Every recurring task is a bespoke paragraph typed into chat.
 
-Skills are reusable workflows. Codex sees the skill metadata first and loads the full `SKILL.md` only when needed. That is the main advantage over dumping everything into `AGENTS.md`.
+After:
+
+The task has a named trigger and a documented workflow in `SKILL.md`.
 
 Basic shape:
 
 ```text
-.agents/skills/my-skill/SKILL.md
+.agents/skills/verify-api/SKILL.md
 ```
 
-```markdown
----
-name: my-skill
-description: Use when ...
----
+Difference you should notice:
 
-Steps Codex should follow.
-```
+The same repo workflow starts behaving consistently across different sessions and different people.
 
-Good skills have clear triggers, explicit inputs and outputs, and a narrow job. There are examples in `skills/`.
+## Tip 30: Put scripts inside skills, not inside the prompt
 
-## Tip 40: Package reusable skills as plugins
+A strong skill is not just instruction text. It can include scripts, references, and assets. That is the point.
 
-Skills are for authoring workflows. Plugins are for distribution.
+Pattern:
 
-If a skill is only for one repo, keep it in `.agents/skills`. If you want other people or other repos to install it, package it as a plugin.
+- `SKILL.md` explains when to use the workflow
+- `scripts/` does deterministic work
+- `references/` holds heavy docs or examples
+- `assets/` keeps diagrams or expected outputs
 
-This is the Codex version of moving from "I have a handy script" to "I have a tool my team can install."
+Before:
 
-## Tip 41: Use hooks for deterministic guardrails
+The prompt contains a 25-step procedure, shell snippets, and policy text all mixed together.
 
-Hooks let you run scripts during the Codex lifecycle. Use them for deterministic checks, not for vague advice.
+After:
 
-Good hook ideas:
+The prompt just triggers the skill and the skill loads the right machinery.
 
-- Block prompts that appear to contain secrets.
-- Run a formatting check after a turn.
-- Write a compact session log.
-- Warn when a command touches protected paths.
+Difference you should notice:
 
-Hook config can live in `~/.codex/hooks.json`, `~/.codex/config.toml`, `<repo>/.codex/hooks.json`, or `<repo>/.codex/config.toml`. Project hooks load only when the project config layer is trusted.
+Less prompt bloat, better reuse, easier maintenance.
 
-## Tip 42: Use notifications, title, and statusline for long tasks
+## Tip 31: Validate behavior against logs, not just exit codes
 
-Codex can configure status-line fields and terminal title fields:
+The OpenAI examples-auto-run workflow has a smart second layer: run the examples, capture stdout and stderr per example, then have Codex compare those logs against what the source code says should have happened.
 
-```text
-/statusline
-/title
-```
+That is much stronger than "process exited 0."
 
-For long-running tasks, this matters more than it sounds. A useful terminal title might include project, branch, model, and task state. A useful statusline might include model, context, limits, Git state, and session.
+Use the same pattern for:
 
-The goal is to make multiple Codex sessions scannable without opening every tab.
+- CLI examples
+- SDK tutorials
+- migrations
+- data pipelines
+- smoke tests that talk to real systems
 
-## Tip 43: Use subagents only for independent parallel work
+Before:
 
-Subagents are not magic extra intelligence. They are parallel workers with their own context and token cost.
+The script passed, but nobody checked whether the output was semantically right.
 
-Good prompt:
+After:
 
-> Spawn three agents: one reviews security, one reviews test coverage, and one traces the data model. They should not edit files. Wait for all results and summarize disagreements.
+Codex reads the logs and compares behavior to intent.
 
-Bad prompt:
+Difference you should notice:
 
-> Spawn agents to figure this out.
+You catch silent wrongness that exit codes miss.
 
-Subagents work best when each one has a clear question, bounded files, and a concrete output.
+## Tip 32: Use GitHub Actions when the same agent workflow should run in CI
 
-## Tip 44: Give subagents ownership boundaries
+If a workflow matters locally and in PRs, do not keep it trapped in your terminal.
 
-When subagents edit code, give them separate ownership:
+The OSS maintenance writeup describes a strong shape:
 
-> Worker 1 owns `packages/api`. Worker 2 owns `packages/web`. Worker 3 owns docs only. Do not edit outside your assigned area. Report conflicts instead of resolving them silently.
+- repo policy in `AGENTS.md`
+- repo-local skills in `.agents/skills/`
+- a Codex GitHub Action for the same workflow in CI
 
-This avoids merge chaos and makes the final review possible.
+Before:
 
-Also remember that subagents inherit the current sandbox policy. If your parent session is in `workspace-write`, the children are working under that same basic permission model unless you configure a custom agent differently.
+One person has a reliable local agent workflow that nobody else benefits from.
 
-## Tip 45: Create custom agents for real roles
+After:
 
-Codex ships with built-in roles like `default`, `worker`, and `explorer`. You can define custom agents under:
+The same workflow becomes part of team infrastructure.
 
-```text
-~/.codex/agents/
-.codex/agents/
-```
+Difference you should notice:
 
-A custom agent needs `name`, `description`, and `developer_instructions`. Optional fields can set model, reasoning effort, sandbox, MCP servers, and skill configuration.
+Less person-specific knowledge and fewer "only Sam knows how to run the smart check" situations.
 
-Use this for real roles:
+## Tip 33: Build a small CLI for any internal workflow you repeat
 
-- migration planner
-- security reviewer
-- frontend visual verifier
-- docs maintainer
+This one is huge.
 
-Do not create ten personality variants. That usually adds confusion without improving output.
+The official use cases page literally says to create a CLI Codex can use. If Codex keeps needing to check an admin API, fetch logs, refund a test invoice, or export a dataset, give it a composable command instead of making it click a UI forever.
 
-## Tip 46: Use worktrees for parallel branches
-
-If you want multiple Codex sessions changing the same repo at the same time, use Git worktrees:
+Good examples:
 
 ```bash
-git worktree add ../myrepo-codex-auth -b codex-auth
-git worktree add ../myrepo-codex-ui -b codex-ui
+internal-admin user lookup --email someone@example.com
+internal-admin invoice refund --id inv_123 --dry-run
+company-logs trace --request-id abc123 --json
+feature-flags list --service checkout --json
 ```
 
-Then launch a Codex session in each directory. This keeps branches, dependencies, and diffs separated.
+Before:
 
-Worktrees pair especially well with subagents and forks. The conversation can fork, and the code can fork too.
+The workflow exists only in tribal memory or in a fragile browser ritual.
 
-## Tip 47: Use Codex as an MCP server for another agent
+After:
 
-Codex can run as an MCP server:
+The workflow is a command with flags, dry-run behavior, and structured output.
+
+Difference you should notice:
+
+Agentic work becomes safer, faster, and more composable overnight.
+
+## Tip 34: Use MCP only when the context is live, external, or authenticated
+
+MCP is worth it when pasted context is the bottleneck:
+
+- current docs
+- live tickets
+- authenticated GitHub or Linear state
+- data outside the repo
+
+Before:
+
+You add servers because tools look cool.
+
+After:
+
+You add a server because it removes a real copy-paste loop or unlocks authenticated context.
+
+Simple rule:
+
+If the same job is already easy with a local CLI and a file, do that first.
+
+Difference you should notice:
+
+Your tool surface stays useful instead of becoming a junk drawer.
+
+## Tip 35: Make browser or computer use produce evidence, not vibes
+
+If Codex uses a browser or computer-use tool, make it return proof:
+
+- exact route visited
+- controls clicked
+- visible error text
+- console errors
+- screenshot path
+
+Prompt:
+
+> Reproduce the bug in the browser. Do not edit code yet. Return the route, steps, visible error text, console errors, and screenshot path.
+
+Before:
+
+You get "I tested it and it seems broken around checkout."
+
+After:
+
+You get a mini bug report with evidence.
+
+Difference you should notice:
+
+UI automation stops feeling mystical and starts feeling auditable.
+
+## Tip 36: Create a repo-specific verification skill
+
+The OpenAI Agents SDK repos show the right idea here: verification is encoded as a skill, not left to memory.
+
+That is the right move whenever validation has order or policy:
+
+- format
+- lint
+- typecheck
+- tests
+- package-specific checks
+- release metadata checks
+
+Before:
+
+Every session improvises what "verified" means.
+
+After:
+
+The repo has one reusable definition of verification.
+
+Difference you should notice:
+
+People stop arguing about whether the task was "properly checked" because the workflow is visible.
+
+## Tip 37: Create a repo-specific docs sync skill
+
+Docs drift is a perfect Codex job if you make it explicit.
+
+The Agents SDK repos use a docs-sync style workflow that audits documentation against code and finds outdated or missing material. That is much better than asking an agent to "improve the docs."
+
+Better target:
+
+- compare code to docs
+- list mismatches
+- patch only the mismatches
+- show the diff
+
+Before:
+
+Open-ended doc polishing with vague scope.
+
+After:
+
+A diff-driven audit against the actual source.
+
+Difference you should notice:
+
+Less marketing fluff, more factual correction.
+
+## Tip 38: Use a review checklist file when your team argues about quality
+
+If every code review turns into the same debate, write the rubric down and reference it from `AGENTS.md`.
+
+Examples:
+
+- behavioral regressions
+- missing tests
+- migration notes
+- public API compatibility
+- security-sensitive patterns
+
+Before:
+
+Each reviewer brings a different unspoken rubric.
+
+After:
+
+Codex and humans can review against a shared checklist.
+
+Difference you should notice:
+
+Review comments become more consistent and easier to act on.
+
+## Tip 39: Keep changes small enough to survive review and CI
+
+A January 2026 study of 33,000 agent-authored PRs found that unmerged PRs were more likely to touch more files, be larger, and fail CI. That lines up with what most people already feel in practice: broad diffs are where trust goes to die.
+
+Prompt pattern:
+
+> Keep the diff as small as possible. Do not opportunistically refactor nearby code unless it is required for the fix.
+
+Before:
+
+An agent fixes the bug and "helps" by renaming utilities, reformatting neighbors, and cleaning adjacent modules.
+
+After:
+
+The patch mostly contains the thing you asked for.
+
+Difference you should notice:
+
+Reviewers get calmer, CI gets simpler, and blame is easier to assign when something breaks.
+
+## Tip 40: Ask Codex to stop after a few repair attempts and explain the blocker
+
+Infinite perseverance is not intelligence.
+
+Use a bound:
+
+> Try up to three repair loops. If the failure persists, stop, summarize the blocker, and tell me whether the problem looks like test flakiness, environment setup, or a wrong hypothesis.
+
+Before:
+
+Long silent burn cycles that spend tokens and time without changing the underlying theory.
+
+After:
+
+A bounded retry loop and a forced diagnosis.
+
+Difference you should notice:
+
+Less invisible thrash and better handoffs when the task really does need a human nudge.
+
+## Tip 41: Use subagents for parallel reads, not parallel thrash
+
+The subagents docs are blunt about the tradeoff: they help by moving noisy exploration out of the main thread and running bounded work in parallel. They are best for read-heavy jobs like exploration, tests, triage, and summarization.
+
+Good use:
+
+> Spawn one agent for security review, one for test gaps, and one for request-flow tracing. Wait for all three and summarize disagreements.
+
+Before:
+
+You throw subagents at a vague problem and hope the system becomes magically smarter.
+
+After:
+
+Each subagent has a specific read-heavy job with a clear output.
+
+Difference you should notice:
+
+The main thread stays cleaner and the parallelism actually returns usable material.
+
+## Tip 42: Give subagents file ownership when they write
+
+If parallel agents will edit code, give them explicit boundaries.
+
+Example:
+
+> Agent 1 owns `packages/api`. Agent 2 owns `packages/web`. Agent 3 owns docs only. Report conflicts instead of editing outside your area.
+
+Before:
+
+Parallel write workers all touch shared files and the main benefit of parallelism gets eaten by merge noise.
+
+After:
+
+Each worker has a defined write surface and a rule for conflicts.
+
+Difference you should notice:
+
+Parallel edits become reviewable instead of chaotic.
+
+## Tip 43: Use worktrees when parallel threads touch real code
+
+Conversation forks are not enough when the code itself is diverging.
+
+Use worktrees:
 
 ```bash
-codex mcp-server
+git worktree add ../myrepo-auth -b codex-auth
+git worktree add ../myrepo-ui -b codex-ui
 ```
 
-That means another MCP client can use Codex as a coding tool. This is advanced, but it opens up interesting orchestration patterns:
+Before:
 
-- A research agent asks Codex to inspect and patch a repo.
-- A team workflow calls Codex for a constrained local code action.
-- Another coding agent delegates a specific task to Codex.
+Multiple live threads changing the same checkout and stepping on each other.
 
-Start by testing with the MCP inspector:
+After:
+
+Separate directories, branches, dependencies, and diffs.
+
+Diagram:
+
+```mermaid
+flowchart LR
+  A[main repo] --> B[worktree auth]
+  A --> C[worktree ui]
+  B --> D[Codex session A]
+  C --> E[Codex session B]
+```
+
+Difference you should notice:
+
+Parallel work starts feeling intentional instead of improvised.
+
+## Tip 44: Use Codex as a second reviewer on every meaningful diff
+
+This is a boring but very high ROI habit.
+
+After your own read and the narrow verification, run a Codex review with a strong rubric:
 
 ```bash
-npx @modelcontextprotocol/inspector codex mcp-server
+codex review --uncommitted "Focus on regressions, missing tests, and risky assumptions. Ignore style unless it changes behavior."
 ```
 
-## Keep a personal Codex lab
+Before:
 
-The best Codex users will have their own small lab:
+You use Codex mostly for generation and leave review quality on the table.
 
-- `~/.codex/AGENTS.md` for personal defaults
-- `~/.codex/config.toml` profiles
+After:
+
+You use it as an adversarial second pass.
+
+Difference you should notice:
+
+It catches blind spots that generation mode will not volunteer.
+
+## Tip 45: Use Codex for release diff review, not just code generation
+
+One of the strongest public skill patterns is release review: compare the previous release tag to the candidate, then inspect for behavior changes, migration notes, missing docs, and compatibility risk.
+
+Prompt it like an actual gate:
+
+> Diff `v1.8.2...HEAD`. Find public behavior changes, missing migration notes, API compatibility risks, and anything the release notes should mention.
+
+Before:
+
+The last review before release is basically "take one last look."
+
+After:
+
+The agent reviews a concrete release diff with a concrete rubric.
+
+Difference you should notice:
+
+Release review becomes an engineering workflow, not a vibe check.
+
+## Tip 46: Keep a personal Codex lab with canary tasks and prune it
+
+Strong Codex users end up with:
+
+- `~/.codex/AGENTS.md`
+- `~/.codex/config.toml`
 - a few trusted skills
 - a few scripts around `codex exec`
-- a scratch repo for testing new features
-- a habit of deleting stale rules
+- a scratch repo for experiments
 
-Review it periodically. Bad rules accumulate. Old MCP servers linger. Profiles that made sense three months ago become weird defaults. The tool changes quickly, so your setup should be easy to inspect and easy to prune.
+Add a few canary tasks that tell you if your setup still works:
+
+- one verifier run
+- one `codex exec --json` automation
+- one skill-triggered workflow
+- one browser or connector task if you rely on those
+
+Before:
+
+You discover a broken setup during a real migration or a hot production fix.
+
+After:
+
+You find regressions in a 5-minute canary repo.
+
+Difference you should notice:
+
+Less surprise and less attachment to stale setup.
+
+That pruning matters. Old profiles, noisy skills, and dead MCP servers quietly rot quality.
+
+## Tip 47: Turn hard problems into scored improvement loops
+
+The Codex use cases page explicitly recommends scored loops for difficult problems, and the research direction points the same way. Long, ambiguous work improves when there is an objective function and iteration.
+
+Examples:
+
+- bug reproduction rate
+- eval score
+- benchmark pass rate
+- failing test count
+- visual diff score
+
+Before:
+
+You tell Codex to "keep improving" without saying what better means.
+
+After:
+
+You give it a score to push on.
+
+Prompt pattern:
+
+> The goal is to reduce failing cases in `fixtures/bad_inputs.jsonl`. Each iteration must report the new failure count and the delta from the previous run.
+
+Difference you should notice:
+
+Hard work becomes measurable and the model stops wandering between unrelated notions of improvement.
+
+## Keep logs, diffs, and artifacts as first-class outputs
+
+The best public Codex workflows do not just produce code. They produce evidence:
+
+- diffs
+- logs
+- rerun files
+- review notes
+- status docs
+- structured reports
+
+That is why stronger community skill repos separate prompts from scripts, references, and outputs. The agent should leave behind artifacts another human or agent can inspect.
+
+If the only thing you keep is the chat, you are throwing away most of the leverage.
 
 ## References
 
-- OpenAI Codex CLI docs: https://developers.openai.com/codex/cli
-- Codex slash commands: https://developers.openai.com/codex/cli/slash-commands
-- Codex config reference: https://developers.openai.com/codex/config-reference
-- Codex sandboxing: https://developers.openai.com/codex/concepts/sandboxing
-- Custom instructions with `AGENTS.md`: https://developers.openai.com/codex/guides/agents-md
-- Codex skills: https://developers.openai.com/codex/skills
-- Codex MCP: https://developers.openai.com/codex/mcp
-- Codex hooks: https://developers.openai.com/codex/hooks
-- Codex subagents: https://developers.openai.com/codex/subagents
-- Codex non-interactive mode: https://developers.openai.com/codex/noninteractive
+- Research notes for this rewrite: [RESEARCH.md](/Users/kwun/pj/codex-tips/RESEARCH.md)
+- Codex best practices: https://developers.openai.com/codex/learn/best-practices
+- `AGENTS.md` guide: https://developers.openai.com/codex/guides/agents-md
+- Codex subagents: https://developers.openai.com/codex/concepts/subagents
+- Codex use cases: https://developers.openai.com/codex/use-cases
+- Run long horizon tasks with Codex: https://developers.openai.com/blog/run-long-horizon-tasks-with-codex
+- Using skills to accelerate OSS maintenance: https://developers.openai.com/blog/skills-agents-sdk
 - Open source Codex repo: https://github.com/openai/codex
+- OpenAI Agents Python skills: https://github.com/openai/openai-agents-python/tree/main/.agents/skills
+- OpenAI Agents JS skills: https://github.com/openai/openai-agents-js/tree/main/.agents/skills
+- `feiskyer/codex-settings`: https://github.com/feiskyer/codex-settings
+- `ComposioHQ/awesome-codex-skills`: https://github.com/ComposioHQ/awesome-codex-skills
+- `jdrhyne/agent-skills`: https://github.com/jdrhyne/agent-skills
+- Where Do AI Coding Agents Fail? https://arxiv.org/abs/2601.15195
+- Do AI Coding Agents Log Like Humans? https://arxiv.org/abs/2604.09409
+- SWE-EVO: https://arxiv.org/abs/2512.18470
