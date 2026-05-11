@@ -1,0 +1,32 @@
+# Example ~/.codex/config.toml snippets.
+# Copy only the parts you actually want.
+
+model = "gpt-5.3-codex"
+model_reasoning_effort = "medium"
+sandbox_mode = "workspace-write"
+approval_policy = "on-request"
+
+[profiles.readonly]
+sandbox_mode = "read-only"
+approval_policy = "on-request"
+
+[profiles.agent]
+sandbox_mode = "workspace-write"
+approval_policy = "never"
+
+[profiles.container-yolo]
+sandbox_mode = "danger-full-access"
+approval_policy = "never"
+
+[sandbox_workspace_write]
+writable_roots = ["."]
+network_access = false
+
+[features]
+hooks = true
+multi_agent = true
+
+[agents]
+max_threads = 4
+max_depth = 1
+
